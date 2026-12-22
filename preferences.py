@@ -372,6 +372,15 @@ class GoB_Preferences(AddonPreferences):
         default="SCULPT_MASK",
     )
 
+    export_ngon_quads: BoolProperty(
+        name="Recover Quads from N-gons",
+        description=(
+            "Rejoin triangles within each exported n-gon when both quad "
+            "diagonals are safe. Leave existing triangles and quads unchanged"
+        ),
+        default=False,
+    )
+
     export_remove_internal_faces: BoolProperty(
         name="Delete internal faces",
         description="Delete internal faces where all edges have more than 2 face users",
@@ -678,6 +687,7 @@ class GoB_Preferences(AddonPreferences):
         box.label(text="GoB Export Options", icon="EXPORT")
         col = box.column(align=False)
         col.prop(self, "export_modifiers")
+        col.prop(self, "export_ngon_quads")
         col.prop(self, "export_polygroups")
         if self.export_polygroups == "VERTEX_GROUPS":
             col.prop(self, "export_weight_threshold")

@@ -352,6 +352,51 @@ def _set_sculpt_mask_attribute(mesh: Mesh, values):
     return attribute
 
 
+def _split_unsafe_quad(face):
+    """ZBrush can split a quad on either diagonal. Keep both splits valid."""
+    verts = list(face.verts)
+
+    def agreement(a, b, c, d):
+        a, b, c, d = (verts[i].co for i in (a, b, c, d))
+        first = (b - a).cross(c - a)
+        second = (c - a).cross(d - a)
+        if not first.length_squared or not second.length_squared:
+            return -1.0
+        return first.normalized().dot(second.normalized())
+
+    diag_02 = agreement(0, 1, 2, 3)
+    diag_13 = agreement(1, 2, 3, 0)
+    if min(diag_02, diag_13) <= 0:
+        start = 0 if diag_02 >= diag_13 else 1
+        bmesh.utils.face_split(face, verts[start], verts[start + 2])
+
+
+def _triangulate_ngons(bm, ngon_faces, recover_quads):
+    if not recover_quads:
+        bmesh.ops.triangulate(bm, faces=ngon_faces)
+        return
+
+    # Protect the original boundaries so a single join operation can handle
+    # all n-gons without pairing triangles across two different source faces.
+    boundaries = {edge for face in ngon_faces for edge in face.edges if not edge.seam}
+    for edge in boundaries:
+        edge.seam = True
+    try:
+        triangles = bmesh.ops.triangulate(bm, faces=ngon_faces)["faces"]
+        joined = bmesh.ops.join_triangles(
+            bm, faces=triangles, cmp_seam=True,
+            angle_face_threshold=math.pi, angle_shape_threshold=math.pi,
+        )
+    finally:
+        for edge in boundaries:
+            if edge.is_valid:
+                edge.seam = False
+
+    for face in joined["faces"]:
+        if face.is_valid and len(face.verts) == 4:
+            _split_unsafe_quad(face)
+
+
 def apply_modifiers(obj:Object) -> Mesh:
     """Return an export mesh, triangulating only when n-gons require it."""
 
@@ -430,7 +475,7 @@ def apply_modifiers(obj:Object) -> Mesh:
 
     ngon_faces = [face for face in bm.faces if len(face.edges) > 4]
     if ngon_faces:
-        bmesh.ops.triangulate(bm, faces=ngon_faces)
+        _triangulate_ngons(bm, ngon_faces, utils.prefs().export_ngon_quads)
     bm.normal_update()
 
     mesh_out = bpy.data.meshes.new(name=f'{obj.name}_goz')
